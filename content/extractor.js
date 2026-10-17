@@ -1,6 +1,6 @@
 /**
  * ChatGPT to PDF - Extractor Module
- * Robustly parses and sanitizes ChatGPT conversation DOM.
+ * Robustly parses and sanitizes ChatGPT conversation DOM without duplicates.
  */
 
 window.ChatGPTExtractor = (function () {
@@ -66,7 +66,6 @@ window.ChatGPTExtractor = (function () {
    * Remove interactive buttons and UI clutter from cloned DOM nodes
    */
   function sanitizeMessageNode(node) {
-    // Selectors for elements that should NOT be in the PDF
     const unwantedSelectors = [
       'button',                         // All interactive buttons (copy, retry, thumbs up/down)
       '[aria-label*="Copy"]',
@@ -85,7 +84,6 @@ window.ChatGPTExtractor = (function () {
     unwantedSelectors.forEach(selector => {
       try {
         node.querySelectorAll(selector).forEach(el => {
-          // Keep button only if it's the toggle for reasoning, handled separately
           if (!el.closest('[data-thought-block]')) {
             el.remove();
           }
@@ -97,7 +95,6 @@ window.ChatGPTExtractor = (function () {
 
     // Clean up code blocks: preserve language and clean pre
     node.querySelectorAll('pre').forEach(pre => {
-      // Find language header if present
       let language = '';
       const headerSpan = pre.querySelector('span, div');
       if (headerSpan && headerSpan.textContent) {
@@ -107,7 +104,6 @@ window.ChatGPTExtractor = (function () {
         }
       }
 
-      // Check code class e.g. class="language-python"
       const codeEl = pre.querySelector('code');
       if (codeEl) {
         const classMatch = codeEl.className.match(/language-([a-z0-9+#_.-]+)/i);
@@ -116,7 +112,6 @@ window.ChatGPTExtractor = (function () {
         }
       }
 
-      // Set custom data attribute for print styling
       if (language) {
         pre.setAttribute('data-language', language);
       }
@@ -146,11 +141,9 @@ window.ChatGPTExtractor = (function () {
 
     thoughtSelectors.forEach(sel => {
       articleNode.querySelectorAll(sel).forEach(el => {
-        // Verify it contains thought/reasoning text
         const text = el.textContent.trim();
         if (text && (text.toLowerCase().includes('thought') || text.toLowerCase().includes('thinking') || el.tagName.toLowerCase() === 'details')) {
           const clone = el.cloneNode(true);
-          // Remove toggle summary button if details
           const summary = clone.querySelector('summary');
           const summaryText = summary ? summary.textContent.trim() : 'Thinking Process';
           if (summary) summary.remove();
@@ -159,7 +152,7 @@ window.ChatGPTExtractor = (function () {
             label: summaryText || 'Thinking Process',
             html: clone.innerHTML
           });
-          el.remove(); // Remove from main article content so it doesn't duplicate
+          el.remove();
         }
       });
     });
@@ -168,65 +161,41 @@ window.ChatGPTExtractor = (function () {
   }
 
   /**
-   * Check if an element is visible in the page (not an inactive branch or hidden clone)
-   */
-  function isVisible(el) {
-    if (!el) return false;
-    if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') {
-      return false;
-    }
-    // Check if element or any ancestor is hidden
-    if (el.closest('[aria-hidden="true"], [hidden], .hidden, [style*="display: none"], [style*="display:none"]')) {
-      return false;
-    }
-    // Check bounding rect / offsetParent
-    if (el.offsetParent === null && el.offsetWidth === 0 && el.offsetHeight === 0) {
-      return false;
-    }
-    return true;
-  }
-
-  /**
-   * Find candidate conversation elements, strictly filtered to prevent nested duplicates
+   * Find candidate conversation elements, filtered to prevent nested duplicates
    */
   function getCandidateElements() {
-    let nodes = [];
+    const main = document.querySelector('main') || document.body;
 
-    // Strategy 1: Explicit conversation turn containers (Standard ChatGPT)
+    // Helper: keep only outermost nodes (if node B is inside node A, discard node B)
+    function removeNested(list) {
+      return list.filter(node => !list.some(other => other !== node && other.contains(node)));
+    }
+
+    // Strategy 1: <article> tags inside <main>
+    let nodes = Array.from(main.querySelectorAll('article'));
+    if (nodes.length > 0) return removeNested(nodes);
+
+    // Strategy 2: <article> tags anywhere in document
+    nodes = Array.from(document.querySelectorAll('article'));
+    if (nodes.length > 0) return removeNested(nodes);
+
+    // Strategy 3: Standard conversation turns inside main
+    nodes = Array.from(main.querySelectorAll('[data-testid^="conversation-turn-"]'));
+    if (nodes.length > 0) return removeNested(nodes);
+
+    // Strategy 4: Elements with explicit author role
+    nodes = Array.from(main.querySelectorAll('[data-message-author-role]'));
+    if (nodes.length > 0) return removeNested(nodes);
+
+    // Strategy 5: Message ID elements
+    nodes = Array.from(main.querySelectorAll('[data-message-id]'));
+    if (nodes.length > 0) return removeNested(nodes);
+
+    // Strategy 6: Fallback for conversation turns anywhere in document
     nodes = Array.from(document.querySelectorAll('[data-testid^="conversation-turn-"]'));
+    if (nodes.length > 0) return removeNested(nodes);
 
-    // Strategy 2: Distinct message containers with message ID
-    if (nodes.length === 0) {
-      nodes = Array.from(document.querySelectorAll('[data-message-id]'));
-    }
-
-    // Strategy 3: Elements with explicit author role
-    if (nodes.length === 0) {
-      nodes = Array.from(document.querySelectorAll('[data-message-author-role]'));
-    }
-
-    // Strategy 4: Fallback to article elements
-    if (nodes.length === 0) {
-      nodes = Array.from(document.querySelectorAll('article'));
-    }
-
-    // Strategy 5: Fallback to main turns
-    if (nodes.length === 0) {
-      const main = document.querySelector('main');
-      if (main) {
-        nodes = Array.from(main.querySelectorAll('div[data-testid^="conversation-turn-"]'));
-      }
-    }
-
-    // Filter 1: Keep only visible elements (skip inactive branches, edit histories, hidden mobile clones)
-    nodes = nodes.filter(node => isVisible(node));
-
-    // Filter 2: Remove any node that is contained within another candidate node (keep outermost)
-    nodes = nodes.filter((node, i, arr) => {
-      return !arr.some((other, j) => i !== j && other.contains(node));
-    });
-
-    return nodes;
+    return [];
   }
 
   /**
@@ -245,22 +214,12 @@ window.ChatGPTExtractor = (function () {
     });
 
     const messages = [];
-    const seenMessageIds = new Set();
     const seenSignatures = new Set();
-    let lastMessage = null;
+    let lastNormalizedText = '';
 
     const candidateNodes = getCandidateElements();
 
     candidateNodes.forEach((node, index) => {
-      // Check message ID
-      const messageId = node.getAttribute('data-message-id') ||
-                        node.querySelector('[data-message-id]')?.getAttribute('data-message-id') ||
-                        node.getAttribute('data-testid');
-
-      if (messageId && seenMessageIds.has(messageId)) {
-        return; // Skip duplicate message ID
-      }
-
       // Determine author role
       let role = 'assistant';
       const roleAttr = node.getAttribute('data-message-author-role') ||
@@ -304,23 +263,21 @@ window.ChatGPTExtractor = (function () {
         return;
       }
 
-      // DEDUPLICATION GUARD 1: Consecutive identical message of same role
-      if (lastMessage && lastMessage.role === role && lastMessage.normalizedText === normalizedText) {
+      // DEDUPLICATION GUARD 1: Consecutive identical message
+      if (lastNormalizedText && lastNormalizedText === normalizedText) {
         return;
       }
 
-      // DEDUPLICATION GUARD 2: Exact duplicate signature (prevents hidden screen-reader / mobile duplicate blocks)
+      // DEDUPLICATION GUARD 2: Exact duplicate signature in conversation
       const sig = `${role}:::${normalizedText.slice(0, 200)}:::${normalizedText.length}`;
       if (seenSignatures.has(sig)) {
         return;
       }
 
-      if (messageId) {
-        seenMessageIds.add(messageId);
-      }
       seenSignatures.add(sig);
+      lastNormalizedText = normalizedText;
 
-      const msgObj = {
+      messages.push({
         id: `msg-${index}`,
         role: role,
         authorName: role === 'user' ? 'You' : (model || 'ChatGPT'),
@@ -328,17 +285,14 @@ window.ChatGPTExtractor = (function () {
         plainText: plainText,
         normalizedText: normalizedText,
         thoughts: thoughts
-      };
-
-      messages.push(msgObj);
-      lastMessage = msgObj;
+      });
     });
 
     return {
       title: title,
       model: model,
       date: formattedDate,
-      url: window.location.href,
+      url: (typeof window !== 'undefined' && window.location) ? window.location.href : '',
       messages: messages
     };
   }
