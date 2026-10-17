@@ -1,0 +1,355 @@
+/* =========================================================
+   ChatGPT to PDF Exporter - Content Styles
+   ========================================================= */
+
+/* Floating Export Button */
+.chatgpt-pdf-fab {
+  position: fixed;
+  bottom: 28px;
+  right: 28px;
+  z-index: 999999;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: linear-gradient(135deg, #10a37f 0%, #0d8a6b 100%);
+  color: #ffffff;
+  padding: 12px 20px;
+  border-radius: 9999px;
+  box-shadow: 0 10px 25px -5px rgba(16, 163, 127, 0.45), 0 8px 10px -6px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  user-select: none;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.chatgpt-pdf-fab:hover {
+  transform: translateY(-3px) scale(1.02);
+  box-shadow: 0 16px 32px -6px rgba(16, 163, 127, 0.55), 0 10px 12px -5px rgba(0, 0, 0, 0.25);
+  background: linear-gradient(135deg, #12b78f 0%, #0e9675 100%);
+}
+
+.chatgpt-pdf-fab:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.chatgpt-pdf-fab svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+  flex-shrink: 0;
+}
+
+/* Modal Overlay */
+.chatgpt-pdf-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000000;
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.chatgpt-pdf-modal-overlay.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Modal Window */
+.chatgpt-pdf-modal {
+  background: #ffffff;
+  color: #1e293b;
+  width: 90%;
+  max-width: 520px;
+  border-radius: 20px;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+  transform: scale(0.94);
+  transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  display: flex;
+  flex-direction: column;
+}
+
+.chatgpt-pdf-modal-overlay.active .chatgpt-pdf-modal {
+  transform: scale(1);
+}
+
+/* Modal Header */
+.chatgpt-pdf-modal-header {
+  padding: 20px 24px;
+  border-bottom: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f8fafc;
+}
+
+.chatgpt-pdf-modal-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.chatgpt-pdf-modal-icon {
+  width: 32px;
+  height: 32px;
+  background: #10a37f;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.chatgpt-pdf-modal-icon svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+.chatgpt-pdf-modal-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.chatgpt-pdf-modal-subtitle {
+  font-size: 13px;
+  color: #64748b;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 340px;
+}
+
+.chatgpt-pdf-close-btn {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: #94a3b8;
+  padding: 6px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+}
+
+.chatgpt-pdf-close-btn:hover {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+/* Modal Body */
+.chatgpt-pdf-modal-body {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-height: 65vh;
+  overflow-y: auto;
+}
+
+/* Options Rows */
+.chatgpt-pdf-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.chatgpt-pdf-option-info {
+  display: flex;
+  flex-direction: column;
+}
+
+.chatgpt-pdf-option-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.chatgpt-pdf-option-desc {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+/* Segmented Buttons */
+.chatgpt-pdf-segmented-group {
+  display: flex;
+  background: #f1f5f9;
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.chatgpt-pdf-segment-btn {
+  border: none;
+  background: transparent;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #64748b;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.chatgpt-pdf-segment-btn.active {
+  background: #ffffff;
+  color: #0f172a;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+/* Toggle Switch */
+.chatgpt-pdf-switch {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.chatgpt-pdf-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.chatgpt-pdf-slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #cbd5e1;
+  transition: 0.25s;
+  border-radius: 9999px;
+}
+
+.chatgpt-pdf-slider:before {
+  position: absolute;
+  content: "";
+  height: 18px;
+  width: 18px;
+  left: 3px;
+  bottom: 3px;
+  background-color: white;
+  transition: 0.25s;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+.chatgpt-pdf-switch input:checked + .chatgpt-pdf-slider {
+  background-color: #10a37f;
+}
+
+.chatgpt-pdf-switch input:checked + .chatgpt-pdf-slider:before {
+  transform: translateX(20px);
+}
+
+/* Summary Card */
+.chatgpt-pdf-summary-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  justify-content: space-around;
+  text-align: center;
+}
+
+.chatgpt-pdf-stat {
+  display: flex;
+  flex-direction: column;
+}
+
+.chatgpt-pdf-stat-val {
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.chatgpt-pdf-stat-label {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+/* Modal Footer */
+.chatgpt-pdf-modal-footer {
+  padding: 16px 24px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  background: #f8fafc;
+}
+
+.chatgpt-pdf-btn {
+  padding: 10px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: all 0.2s;
+  border: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chatgpt-pdf-btn-secondary {
+  background: #ffffff;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+.chatgpt-pdf-btn-secondary:hover {
+  background: #f1f5f9;
+  color: #1e293b;
+}
+
+.chatgpt-pdf-btn-primary {
+  background: #10a37f;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(16, 163, 127, 0.3);
+}
+
+.chatgpt-pdf-btn-primary:hover {
+  background: #0d8a6b;
+  box-shadow: 0 6px 16px rgba(16, 163, 127, 0.4);
+}
+
+.chatgpt-pdf-btn-primary svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+/* Hidden Print Frame */
+#chatgpt-pdf-print-frame {
+  position: fixed;
+  top: -99999px;
+  left: -99999px;
+  width: 1px;
+  height: 1px;
+  border: none;
+  opacity: 0;
+  pointer-events: none;
+}
