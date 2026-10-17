@@ -1,304 +1,343 @@
 /**
  * ChatGPT to PDF - Extractor Module
- * Robustly parses and sanitizes ChatGPT conversation DOM without duplicates.
+ * Fetches complete conversation tree from backend API (bypassing DOM virtualization)
+ * with robust DOM fallback.
  */
 
 window.ChatGPTExtractor = (function () {
   'use strict';
 
-  /**
-   * Extract conversation title
-   */
-  function getConversationTitle() {
-    // 1. Try active conversation title in sidebar
-    const activeSidebar = document.querySelector('nav li[data-active="true"] a, nav a.bg-token-sidebar-surface-secondary, nav [aria-current="page"]');
-    if (activeSidebar) {
-      const titleSpan = activeSidebar.querySelector('div, span');
-      if (titleSpan && titleSpan.textContent.trim()) {
-        return titleSpan.textContent.trim();
-      }
-    }
-
-    // 2. Try page title (format: "Title - ChatGPT" or "Title | OpenAI")
-    const title = document.title;
-    if (title && !title.toLowerCase().startsWith('chatgpt') && !title.toLowerCase().startsWith('new chat')) {
-      return title.replace(/\s*[-–|]\s*(ChatGPT|OpenAI).*$/i, '').trim();
-    }
-
-    // 3. Fallback: inspect the first user message
-    const firstUserMsg = document.querySelector('[data-message-author-role="user"]');
-    if (firstUserMsg) {
-      const text = firstUserMsg.textContent.trim();
-      if (text) {
-        return text.slice(0, 50) + (text.length > 50 ? '...' : '');
-      }
-    }
-
-    // 4. Default fallback with date
-    const now = new Date();
-    return `ChatGPT Conversation (${now.toLocaleDateString()})`;
+  function escapeHtml(str) {
+    if (!str) return '';
+    return str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
   }
 
   /**
-   * Detect AI Model (e.g. GPT-4o, o1, GPT-3.5)
+   * Lightweight, robust Markdown to HTML renderer for ChatGPT API responses
    */
-  function getModelName() {
-    const modelSelectors = [
-      'button[data-testid="model-switcher-dropdown-button"]',
-      'button[aria-haspopup="menu"] span',
-      '[data-testid="model-selector"]',
-      '.text-token-text-secondary'
-    ];
+  function markdownToHtml(md) {
+    if (!md) return '';
 
-    for (const sel of modelSelectors) {
-      const el = document.querySelector(sel);
-      if (el) {
-        const text = el.textContent.trim();
-        if (/gpt|o1|o3|claude|gemini|auto/i.test(text)) {
-          return text.replace(/\n+/g, ' ').trim();
-        }
-      }
-    }
-    return 'ChatGPT';
-  }
+    // 1. Code blocks: ```lang ... ```
+    const codeBlocks = [];
+    let processed = md.replace(/```([a-zA-Z0-9_+#.-]*)\n([\s\S]*?)```/g, (match, lang, code) => {
+      const index = codeBlocks.length;
+      const cleanLang = lang.trim().toLowerCase();
+      const langAttr = cleanLang ? ` data-language="${escapeHtml(cleanLang)}"` : '';
+      codeBlocks.push(`<pre${langAttr}><code>${escapeHtml(code.trim())}</code></pre>`);
+      return `__CODE_BLOCK_${index}__`;
+    });
 
-  /**
-   * Remove interactive buttons and UI clutter from cloned DOM nodes
-   */
-  function sanitizeMessageNode(node) {
-    const unwantedSelectors = [
-      'button',                         // All interactive buttons (copy, retry, thumbs up/down)
-      '[aria-label*="Copy"]',
-      '[aria-label*="Good response"]',
-      '[aria-label*="Bad response"]',
-      '[aria-label*="Read aloud"]',
-      '[aria-label*="Edit"]',
-      '[data-testid*="action"]',
-      '[data-testid*="copy"]',
-      '.gizmo-shadow-stroke',
-      '.text-xs.text-token-text-tertiary', // metadata buttons row
-      '.flex.items-center.justify-end',    // button containers
-      '.empty\\:hidden'
-    ];
+    // 2. Math display blocks: $$ ... $$
+    const mathBlocks = [];
+    processed = processed.replace(/\$\$([\s\S]*?)\$\$/g, (match, math) => {
+      const index = mathBlocks.length;
+      mathBlocks.push(`<div class="math-block"><code>${escapeHtml(math.trim())}</code></div>`);
+      return `__MATH_BLOCK_${index}__`;
+    });
 
-    unwantedSelectors.forEach(selector => {
-      try {
-        node.querySelectorAll(selector).forEach(el => {
-          if (!el.closest('[data-thought-block]')) {
-            el.remove();
-          }
+    // 3. Tables
+    processed = processed.replace(/((\|[^\n]+\|\r?\n)((?:\|[^\n]+\|\r?\n)+))/g, (match) => {
+      const lines = match.trim().split(/\r?\n/).filter(Boolean);
+      if (lines.length < 2) return match;
+
+      const parseRow = (line) => line.split('|').slice(1, -1).map(c => c.trim());
+      const headerCols = parseRow(lines[0]);
+      const isSep = lines[1].replace(/[\s|:-]/g, '').length === 0;
+      if (!isSep) return match;
+
+      let tableHtml = '<table><thead><tr>';
+      headerCols.forEach(col => {
+        tableHtml += `<th>${escapeHtml(col)}</th>`;
+      });
+      tableHtml += '</tr></thead><tbody>';
+
+      for (let i = 2; i < lines.length; i++) {
+        const rowCols = parseRow(lines[i]);
+        tableHtml += '<tr>';
+        rowCols.forEach(col => {
+          tableHtml += `<td>${escapeHtml(col)}</td>`;
         });
-      } catch (e) {
-        // Ignore selector errors
+        tableHtml += '</tr>';
       }
+      tableHtml += '</tbody></table>';
+      return tableHtml;
     });
 
-    // Clean up code blocks: preserve language and clean pre
-    node.querySelectorAll('pre').forEach(pre => {
-      let language = '';
-      const headerSpan = pre.querySelector('span, div');
-      if (headerSpan && headerSpan.textContent) {
-        const langCandidate = headerSpan.textContent.trim().toLowerCase();
-        if (/^[a-z0-9+#_.-]+$/.test(langCandidate) && langCandidate !== 'copy' && langCandidate !== 'code') {
-          language = langCandidate;
-        }
-      }
+    // 4. Headings
+    processed = processed.replace(/^### (.*$)/gim, '<h3>$1</h3>');
+    processed = processed.replace(/^## (.*$)/gim, '<h2>$1</h2>');
+    processed = processed.replace(/^# (.*$)/gim, '<h1>$1</h1>');
 
-      const codeEl = pre.querySelector('code');
-      if (codeEl) {
-        const classMatch = codeEl.className.match(/language-([a-z0-9+#_.-]+)/i);
-        if (classMatch) {
-          language = classMatch[1];
-        }
-      }
+    // 5. Blockquotes
+    processed = processed.replace(/^\> (.*$)/gim, '<blockquote>$1</blockquote>');
 
-      if (language) {
-        pre.setAttribute('data-language', language);
+    // 6. Inline code
+    processed = processed.replace(/`([^`]+)`/g, (match, code) => `<code>${escapeHtml(code)}</code>`);
+
+    // 7. Bold and Italic
+    processed = processed.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    processed = processed.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+    // 8. Lists
+    processed = processed.replace(/^[\*\-] (.*$)/gim, '<li>$1</li>');
+    processed = processed.replace(/(<li>[\s\S]*?<\/li>)/gim, '<ul>$1</ul>');
+    processed = processed.replace(/<\/ul>\s*<ul>/g, '');
+
+    // 9. Paragraphs
+    const paragraphs = processed.split(/\n\s*\n/);
+    processed = paragraphs.map(p => {
+      const trimmed = p.trim();
+      if (!trimmed) return '';
+      if (trimmed.startsWith('<h') || trimmed.startsWith('<table') ||
+          trimmed.startsWith('__CODE_BLOCK_') || trimmed.startsWith('__MATH_BLOCK_') ||
+          trimmed.startsWith('<ul') || trimmed.startsWith('<ol') || trimmed.startsWith('<blockquote')) {
+        return trimmed;
       }
+      return `<p>${trimmed.replace(/\n/g, '<br>')}</p>`;
+    }).filter(Boolean).join('\n');
+
+    // Restore code blocks and math blocks
+    codeBlocks.forEach((codeHtml, idx) => {
+      processed = processed.replace(`__CODE_BLOCK_${idx}__`, codeHtml);
+    });
+    mathBlocks.forEach((mathHtml, idx) => {
+      processed = processed.replace(`__MATH_BLOCK_${idx}__`, mathHtml);
     });
 
-    // Fix relative image links or SVGs
-    node.querySelectorAll('img').forEach(img => {
-      img.setAttribute('loading', 'eager');
-      img.style.maxWidth = '100%';
-      img.style.height = 'auto';
-    });
-
-    return node;
+    return processed;
   }
 
   /**
-   * Extract thinking/reasoning blocks (e.g. from o1 or o3 models)
+   * Fetch active session access token
    */
-  function extractThoughtBlocks(articleNode) {
-    const thoughts = [];
-    const thoughtSelectors = [
-      '[data-testid="thought-process"]',
-      'details',
-      '[class*="thought"]',
-      '[class*="reasoning"]'
-    ];
+  async function getAccessToken() {
+    try {
+      const res = await fetch('/api/auth/session', { credentials: 'include' });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.accessToken || null;
+    } catch (e) {
+      console.warn('ChatGPT to PDF: could not get access token:', e);
+      return null;
+    }
+  }
 
-    thoughtSelectors.forEach(sel => {
-      articleNode.querySelectorAll(sel).forEach(el => {
-        const text = el.textContent.trim();
-        if (text && (text.toLowerCase().includes('thought') || text.toLowerCase().includes('thinking') || el.tagName.toLowerCase() === 'details')) {
-          const clone = el.cloneNode(true);
-          const summary = clone.querySelector('summary');
-          const summaryText = summary ? summary.textContent.trim() : 'Thinking Process';
-          if (summary) summary.remove();
+  /**
+   * Fetch complete conversation tree from backend API
+   */
+  async function fetchConversationFromBackend(conversationId) {
+    const token = await getAccessToken();
+    const headers = {
+      'Content-Type': 'application/json'
+    };
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+    }
 
-          thoughts.push({
-            label: summaryText || 'Thinking Process',
-            html: clone.innerHTML
-          });
-          el.remove();
+    const res = await fetch(`/backend-api/conversation/${conversationId}`, {
+      headers: headers,
+      credentials: 'include'
+    });
+
+    if (!res.ok) {
+      throw new Error(`Backend API returned status ${res.status}`);
+    }
+
+    const data = await res.json();
+    return parseConversationTree(data);
+  }
+
+  /**
+   * Walk conversation tree from current_node to root to get complete chronological order
+   */
+  function parseConversationTree(data) {
+    const { title, create_time, mapping, current_node } = data;
+    if (!mapping || !current_node) {
+      throw new Error('Invalid conversation payload');
+    }
+
+    const chain = [];
+    let currId = current_node;
+
+    while (currId && mapping[currId]) {
+      const node = mapping[currId];
+      chain.push(node);
+      currId = node.parent;
+    }
+
+    // Reverse to chronological order (from message 1 to the end)
+    chain.reverse();
+
+    const messages = [];
+    let detectedModel = 'ChatGPT';
+
+    chain.forEach((node, idx) => {
+      const msg = node.message;
+      if (!msg) return;
+
+      const role = msg.author?.role;
+      // Skip system messages or hidden tool calls
+      if (role !== 'user' && role !== 'assistant') return;
+
+      if (msg.metadata?.model_slug) {
+        detectedModel = msg.metadata.model_slug;
+      }
+
+      // Extract text content
+      let text = '';
+      if (msg.content) {
+        if (Array.isArray(msg.content.parts)) {
+          text = msg.content.parts.map(p => {
+            if (typeof p === 'string') return p;
+            if (p && p.text) return p.text;
+            return '';
+          }).join('\n');
+        } else if (typeof msg.content.text === 'string') {
+          text = msg.content.text;
         }
+      }
+
+      if (!text.trim()) return;
+
+      // Extract thinking / thoughts
+      const thoughts = [];
+      if (msg.metadata) {
+        if (msg.metadata.thought) {
+          thoughts.push({
+            label: 'Thinking Process',
+            html: `<p>${escapeHtml(msg.metadata.thought)}</p>`
+          });
+        }
+      }
+
+      const htmlContent = markdownToHtml(text);
+
+      messages.push({
+        id: msg.id || `msg-${idx}`,
+        role: role,
+        authorName: role === 'user' ? 'You' : (msg.metadata?.model_slug || 'ChatGPT'),
+        htmlContent: htmlContent,
+        plainText: text,
+        normalizedText: text.replace(/\s+/g, ' ').trim(),
+        thoughts: thoughts
       });
     });
 
-    return thoughts;
+    const dateStr = create_time
+      ? new Date(create_time * 1000).toLocaleDateString(undefined, {
+          year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit'
+        })
+      : new Date().toLocaleDateString(undefined, {
+          year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit'
+        });
+
+    return {
+      title: title || 'ChatGPT Conversation',
+      model: detectedModel,
+      date: dateStr,
+      url: window.location.href,
+      messages: messages
+    };
   }
 
   /**
-   * Find candidate conversation elements, filtered to prevent nested duplicates
+   * DOM Extractor Fallback (used if not in /c/ or offline)
    */
-  function getCandidateElements() {
-    const main = document.querySelector('main') || document.body;
-
-    // Helper: keep only outermost nodes (if node B is inside node A, discard node B)
-    function removeNested(list) {
-      return list.filter(node => !list.some(other => other !== node && other.contains(node)));
+  function extractFromDOM() {
+    let title = document.title.replace(/\s*[-–|]\s*(ChatGPT|OpenAI).*$/i, '').trim();
+    if (!title || title.toLowerCase() === 'chatgpt') {
+      title = 'ChatGPT Conversation';
     }
-
-    // Strategy 1: <article> tags inside <main>
-    let nodes = Array.from(main.querySelectorAll('article'));
-    if (nodes.length > 0) return removeNested(nodes);
-
-    // Strategy 2: <article> tags anywhere in document
-    nodes = Array.from(document.querySelectorAll('article'));
-    if (nodes.length > 0) return removeNested(nodes);
-
-    // Strategy 3: Standard conversation turns inside main
-    nodes = Array.from(main.querySelectorAll('[data-testid^="conversation-turn-"]'));
-    if (nodes.length > 0) return removeNested(nodes);
-
-    // Strategy 4: Elements with explicit author role
-    nodes = Array.from(main.querySelectorAll('[data-message-author-role]'));
-    if (nodes.length > 0) return removeNested(nodes);
-
-    // Strategy 5: Message ID elements
-    nodes = Array.from(main.querySelectorAll('[data-message-id]'));
-    if (nodes.length > 0) return removeNested(nodes);
-
-    // Strategy 6: Fallback for conversation turns anywhere in document
-    nodes = Array.from(document.querySelectorAll('[data-testid^="conversation-turn-"]'));
-    if (nodes.length > 0) return removeNested(nodes);
-
-    return [];
-  }
-
-  /**
-   * Extract all messages from the active conversation
-   */
-  function extractConversation() {
-    const title = getConversationTitle();
-    const model = getModelName();
-    const now = new Date();
-    const formattedDate = now.toLocaleDateString(undefined, {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
 
     const messages = [];
     const seenSignatures = new Set();
-    let lastNormalizedText = '';
+    let lastText = '';
 
-    const candidateNodes = getCandidateElements();
+    // Search articles or conversation turns
+    const main = document.querySelector('main') || document.body;
+    let articles = Array.from(main.querySelectorAll('article'));
+    if (articles.length === 0) {
+      articles = Array.from(document.querySelectorAll('article, [data-testid^="conversation-turn-"]'));
+    }
 
-    candidateNodes.forEach((node, index) => {
-      // Determine author role
-      let role = 'assistant';
-      const roleAttr = node.getAttribute('data-message-author-role') ||
-                       node.querySelector('[data-message-author-role]')?.getAttribute('data-message-author-role');
+    // Filter nested
+    articles = articles.filter(node => !articles.some(other => other !== node && other.contains(node)));
 
-      if (roleAttr) {
-        role = roleAttr.toLowerCase() === 'user' ? 'user' : 'assistant';
-      } else {
-        const isUser = node.classList.contains('user-turn') ||
-                       node.querySelector('[data-testid="user-avatar"]') ||
-                       node.querySelector('.font-user-message') ||
-                       node.querySelector('[class*="user-turn"]') ||
-                       node.querySelector('[class*="user-message"]');
-        role = isUser ? 'user' : 'assistant';
-      }
+    articles.forEach((art, idx) => {
+      const isUser = art.querySelector('[data-message-author-role="user"]') ||
+                     art.getAttribute('data-message-author-role') === 'user' ||
+                     art.querySelector('[data-testid="user-avatar"]') ||
+                     art.querySelector('.font-user-message');
+      const role = isUser ? 'user' : 'assistant';
 
-      // Clone node to safely sanitize without affecting live webpage
-      const clone = node.cloneNode(true);
+      const clone = art.cloneNode(true);
+      // Remove buttons
+      clone.querySelectorAll('button, svg, [aria-label*="Copy"]').forEach(el => el.remove());
 
-      // Extract thoughts if assistant
-      let thoughts = [];
-      if (role === 'assistant') {
-        thoughts = extractThoughtBlocks(clone);
-      }
+      const contentEl = clone.querySelector('.markdown, .prose, .whitespace-pre-wrap, .font-user-message') || clone;
+      const text = contentEl.textContent.trim();
+      const normalized = text.replace(/\s+/g, ' ').trim();
 
-      // Sanitize unwanted buttons and widgets
-      sanitizeMessageNode(clone);
+      if (!normalized) return;
+      if (lastText === normalized) return; // avoid duplicate in a row
 
-      // Find the main text/markdown content container
-      let contentEl = clone.querySelector('.markdown, .prose, [class*="prose"], .whitespace-pre-wrap, .font-user-message, div.text-message');
-      if (!contentEl) {
-        contentEl = clone;
-      }
-
-      const innerHtml = contentEl.innerHTML.trim();
-      const plainText = contentEl.textContent.trim();
-      const normalizedText = plainText.replace(/\s+/g, ' ').trim();
-
-      // Skip empty artifacts or empty spacer turns
-      if (!normalizedText && thoughts.length === 0) {
-        return;
-      }
-
-      // DEDUPLICATION GUARD 1: Consecutive identical message
-      if (lastNormalizedText && lastNormalizedText === normalizedText) {
-        return;
-      }
-
-      // DEDUPLICATION GUARD 2: Exact duplicate signature in conversation
-      const sig = `${role}:::${normalizedText.slice(0, 200)}:::${normalizedText.length}`;
-      if (seenSignatures.has(sig)) {
-        return;
-      }
+      const sig = `${role}:::${normalized.slice(0, 150)}:::${normalized.length}`;
+      if (seenSignatures.has(sig)) return;
 
       seenSignatures.add(sig);
-      lastNormalizedText = normalizedText;
+      lastText = normalized;
 
       messages.push({
-        id: `msg-${index}`,
+        id: `dom-msg-${idx}`,
         role: role,
-        authorName: role === 'user' ? 'You' : (model || 'ChatGPT'),
-        htmlContent: innerHtml,
-        plainText: plainText,
-        normalizedText: normalizedText,
-        thoughts: thoughts
+        authorName: role === 'user' ? 'You' : 'ChatGPT',
+        htmlContent: contentEl.innerHTML.trim(),
+        plainText: text,
+        normalizedText: normalized,
+        thoughts: []
       });
     });
 
     return {
       title: title,
-      model: model,
-      date: formattedDate,
-      url: (typeof window !== 'undefined' && window.location) ? window.location.href : '',
+      model: 'ChatGPT',
+      date: new Date().toLocaleDateString(undefined, {
+        year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit'
+      }),
+      url: window.location.href,
       messages: messages
     };
   }
 
+  /**
+   * Main entrypoint: API first, DOM fallback
+   */
+  async function extractConversation() {
+    // Check if URL has conversation ID: /c/<uuid>
+    const match = window.location.pathname.match(/\/c\/([a-zA-Z0-9-]+)/);
+    if (match && match[1]) {
+      try {
+        const conversationId = match[1];
+        const apiData = await fetchConversationFromBackend(conversationId);
+        if (apiData && apiData.messages && apiData.messages.length > 0) {
+          return apiData;
+        }
+      } catch (err) {
+        console.warn('ChatGPT to PDF: Backend fetch error, falling back to DOM:', err);
+      }
+    }
+
+    // Fallback: DOM extraction
+    return extractFromDOM();
+  }
+
   return {
-    extractConversation: extractConversation,
-    getConversationTitle: getConversationTitle
+    extractConversation: extractConversation
   };
 })();

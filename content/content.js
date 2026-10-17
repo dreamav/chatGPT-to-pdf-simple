@@ -219,30 +219,40 @@
     document.body.appendChild(modalOverlay);
   }
 
-  function openExportModal() {
+  let cachedConversation = null;
+
+  async function openExportModal() {
     createModal();
 
-    // Extract current chat data
-    const conversation = window.ChatGPTExtractor.extractConversation();
-
-    // Populate modal info
     const titleEl = document.getElementById('chatgpt-pdf-modal-chat-title');
-    if (titleEl) titleEl.textContent = conversation.title;
-
     const countEl = document.getElementById('chatgpt-pdf-stat-messages');
-    if (countEl) countEl.textContent = conversation.messages.length;
-
     const modelEl = document.getElementById('chatgpt-pdf-stat-model');
-    if (modelEl) modelEl.textContent = conversation.model;
-
-    let thoughtCount = 0;
-    conversation.messages.forEach(m => {
-      if (m.thoughts) thoughtCount += m.thoughts.length;
-    });
     const thoughtsEl = document.getElementById('chatgpt-pdf-stat-thoughts');
-    if (thoughtsEl) thoughtsEl.textContent = thoughtCount;
+
+    if (titleEl) titleEl.textContent = 'Loading full conversation history...';
+    if (countEl) countEl.textContent = '...';
+    if (modelEl) modelEl.textContent = '...';
+    if (thoughtsEl) thoughtsEl.textContent = '...';
 
     modalOverlay.classList.add('active');
+
+    try {
+      const conversation = await window.ChatGPTExtractor.extractConversation();
+      cachedConversation = conversation;
+
+      if (titleEl) titleEl.textContent = conversation.title;
+      if (countEl) countEl.textContent = conversation.messages.length;
+      if (modelEl) modelEl.textContent = conversation.model;
+
+      let thoughtCount = 0;
+      conversation.messages.forEach(m => {
+        if (m.thoughts) thoughtCount += m.thoughts.length;
+      });
+      if (thoughtsEl) thoughtsEl.textContent = thoughtCount;
+    } catch (err) {
+      console.error('ChatGPT to PDF: failed to extract conversation:', err);
+      if (titleEl) titleEl.textContent = 'Failed to load conversation';
+    }
   }
 
   function closeModal() {
@@ -254,11 +264,14 @@
   /**
    * Trigger Print Dialog or Open Preview
    */
-  function triggerPreviewOrPrint(shouldPrintDirectly = true) {
-    const conversation = window.ChatGPTExtractor.extractConversation();
+  async function triggerPreviewOrPrint(shouldPrintDirectly = true) {
+    let conversation = cachedConversation;
+    if (!conversation) {
+      conversation = await window.ChatGPTExtractor.extractConversation();
+    }
 
-    if (conversation.messages.length === 0) {
-      alert('No messages found in the current conversation to export. Please open a chat first.');
+    if (!conversation || !conversation.messages || conversation.messages.length === 0) {
+      alert('No messages found in this conversation to export. Please open a chat first.');
       return;
     }
 
