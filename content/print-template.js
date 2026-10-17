@@ -160,27 +160,33 @@ window.ChatGPTPrintTemplate = (function () {
 
     /* Message Blocks */
     .message-block {
-      margin-bottom: 24px;
+      margin-bottom: 20px;
       border-radius: 12px;
       padding: 16px;
-      page-break-inside: avoid;
-      break-inside: avoid;
+      break-inside: auto;
+      page-break-inside: auto;
     }
 
     .msg-user {
       background-color: ${isDark ? '#1e293b' : '#f8fafc'};
       border: 1px solid ${isDark ? '#334155' : '#e2e8f0'};
+      break-after: avoid;
+      page-break-after: avoid;
     }
 
     .msg-assistant {
       background-color: ${isDark ? '#0f172a' : '#ffffff'};
       border: 1px solid ${isDark ? '#1e293b' : '#f1f5f9'};
+      break-inside: auto;
+      page-break-inside: auto;
     }
 
     .message-header {
       margin-bottom: 10px;
       display: flex;
       align-items: center;
+      break-after: avoid;
+      page-break-after: avoid;
     }
 
     .role-badge {
@@ -389,18 +395,49 @@ window.ChatGPTPrintTemplate = (function () {
         border: 1px solid #e2e8f0 !important;
       }
 
+      .message-block {
+        break-inside: auto !important;
+        page-break-inside: auto !important;
+      }
+
+      .msg-user {
+        background-color: #f8fafc !important;
+        border: 1px solid #e2e8f0 !important;
+        break-after: avoid !important;
+        page-break-after: avoid !important;
+      }
+
       .msg-assistant {
         background-color: #ffffff !important;
         border: 1px solid #f1f5f9 !important;
+        break-inside: auto !important;
+        page-break-inside: auto !important;
+      }
+
+      .message-header {
+        break-after: avoid !important;
+        page-break-after: avoid !important;
+      }
+
+      p {
+        orphans: 2;
+        widows: 2;
       }
 
       pre {
         background: #1e293b !important;
         color: #f8fafc !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      table, tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
       }
 
       @page {
-        margin: 15mm 12mm 15mm 12mm;
+        margin: 12mm 12mm 12mm 12mm;
         size: auto;
       }
     }
